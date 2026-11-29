@@ -1,6 +1,7 @@
 ---
 title: KT_02 심화프로젝트 — Project Decisions & Scope
 created: 2026-11-28
+updated: 2026-11-29
 type: project
 tags:
   - KT_02
@@ -15,7 +16,7 @@ tags:
 
 ## 1. 프로젝트 방향 및 목표
 
-기존 K3s Server를 유지하면서 VMware Worker를 Ansible로 자동 구축하고 기존 클러스터에 편입하는 것이 핵심 목표다.
+기존 VMware Worker 구축 자동화를 완료하고, 이를 바탕으로 KT Cloud에 기존 로컬 클러스터와 독립된 K3s 클러스터를 Ansible로 구축하는 것이 현재 목표다.
 
 단순히 K3s 설치에 그치지 않고, VMware 환경에서 검증한 Ansible 자동화 구조를 향후 KT Cloud 환경에도 재사용할 수 있도록 공통 Role, 환경별 Inventory, 변수 구조를 정리한다.
 
@@ -24,52 +25,55 @@ tags:
 - Ansible 기반 반복 가능한 인프라 구성
 - 환경별 설정과 공통 작업의 분리
 - 구축 결과와 검증 절차의 문서화
-- 향후 클라우드 환경으로 확장할 수 있는 구조 확보
+- VMware 및 KT Cloud 환경별 설정·접속 구조 분리
 
 ## 2. 최종 구축 범위
 
-| 구분 | 구축 범위 |
-|---|---|
-| Ansible | Worker 구성 및 설치 자동화 |
-| VMware | w1, w2 대상 Inventory 및 변수 구성 |
-| OS 설정 | Worker 기본 설정 자동화 |
-| K3s | 지정 버전의 Agent 설치 및 기존 Server Join |
-| 클러스터 | 기존 m1에 Worker 편입 |
-| 검증 | 노드 등록 및 Ready 상태 확인 |
-| 공통화 | 공통 Role과 환경별 Inventory·변수 분리 |
-| 문서화 | 구축 절차, 실행 방법, 검증 결과 정리 |
+| 구분 | 구축 범위 | 현재 상태 |
+|---|---|---|
+| 기존 VMware | k3s-hq Controller 및 기존 m1/w1/w2 클러스터 유지 | Worker 구축/Join 완료; m1 변경 금지 |
+| VMware Scheduler | 전용 테스트로 Worker 배치 확인 | 2026-11-29 w1/w2 배치·Ready 및 시험 Namespace 정리 확인 |
+| KT Cloud | 신규 독립 m1 Server와 w1/w2 Agents | 계획 확정, VM 미생성 |
+| Ansible | 공통 Role 재사용, 환경별 Inventory·접속 변수 분리 | KT Cloud Bastion/ProxyJump 및 SSH IP와 K3s node IP 분리 미구현 |
+| 검증 | 노드 Ready, 버전, 네트워크 및 서비스 기능 확인 | 로컬 노드 확인 완료; Vault readiness 및 verifier/CNI 조건 추가 확인 필요 |
 
-**현재 진행 상태:** W1/W2 구축은 완료된 상태를 기준으로 관리한다. 과거 문서에 남아 있는 미구축·미검증 기록은 당시 상태로 구분하고, 최신 실제 실행 결과와 일치하도록 갱신한다.
+**현재 진행 상태:** 로컬 m1/w1/w2는 `v1.37.2+k3s1`로 구축 완료되고 세 Node Ready를 확인했다. Scheduler 배치 시험도 완료했다. Vault Pod는 `Running`이지만 Readiness `0/1`로 관측되어 서비스 상태가 미해결이다. 다음 구축 단계는 KT Cloud VM 생성과 신규 독립 클러스터 구축이다.
 
-## 3. 범위 축소 및 후속 프로젝트 이관
+## 3. 현재 범위 및 별도 후속 과제
 
-초기 구상에서 확장 가능했던 클러스터 운영 자동화와 클라우드 배포 기능은 이번 프로젝트의 필수 범위에서 제외한다.
+초기에는 VMware Worker 자동화 중심으로 범위를 정했으나, 현재 KT Cloud 신규 독립 클러스터 구축을 이번 프로젝트의 진행 범위로 확정했다. 지속 운영 자동화와 상세 애플리케이션 이전은 별도 범위로 둔다.
 
 | 항목 | 이번 프로젝트 | 후속 프로젝트 |
 |---|---|---|
-| VMware Worker 구축 | 수행 | 유지·개선 |
-| Ansible 공통 Role | 기반 정리 | 환경 확장 |
-| KT Cloud 실배포 | 필수 범위 제외 | 실제 배포 |
+| VMware Worker 구축 | 완료 | 유지·개선 |
+| KT Cloud 독립 클러스터 실배포 | 수행 | 필요 시 확장 |
+| Bastion 기반 ProxyJump 및 환경별 Inventory | 설계·구축 | 운영 개선 |
+| KT Cloud 노드·네트워크 검증 | 수행 | 유지·개선 |
 | 정기 실행 자동화 | 제외 | 확장 |
 | 장애 감지 및 자동 복구 | 제외 | 확장 |
 | Node Label / Taint 관리 자동화 | 제외 | 확장 |
 | 상세 클러스터 운영 자동화 | 제외 | 확장 |
 | 애플리케이션·DB 운영 변경 | 기존 구성 유지 | 별도 검토 |
 
-이번 프로젝트에서는 **Worker 구축 자동화의 완성도와 재사용성 확보**에 집중한다. 클러스터 운영 자동화, 장애 대응, KT Cloud 실환경 배포는 후속 프로젝트의 확장 과제로 관리한다.
+이번 프로젝트에서는 VMware Worker 자동화 완료를 바탕으로 KT Cloud 독립 클러스터를 구성하고 검증한다. 지속 운영 자동화, 장애 대응, 상세 서비스 마이그레이션은 별도 과제로 관리한다.
 
 ## 4. 확정된 기술 및 운영 결정
 
 | 항목 | 확정 내용 |
 |---|---|
-| K3s Server | 기존 m1 유지 |
-| VMware Worker | w1, w2 |
+| 기존 VMware K3s Server | 로컬 m1 유지 및 변경 금지 |
+| 신규 KT Cloud K3s Server | KT Cloud m1 신규 생성 |
+| VMware Worker | 기존 w1, w2 유지 |
+| KT Cloud Worker | 신규 w1, w2; 사설 IP 전용 |
 | K3s 버전 | `v1.37.2+k3s1` |
 | SSH 접속 정책 | `accept-new` 사용 |
 | SSH Host Key | 기존 등록 키 변경 시 자동 우회하지 않음 |
 | Worker 방화벽 | firewalld 중지 및 비활성화 |
 | Ansible SSH 키 | 기존 `/home/admin/.ssh/id_ed25519_ansible` 유지 |
 | 실행 환경 | 기존 Controller 및 Python venv 유지 |
+| KT Cloud 기본 접속 경로 | k3s-hq에서 m1 공인 IP로 접속, Workers는 m1을 SSH Bastion/ProxyJump로 경유 |
+| KT Cloud 클러스터 네트워크 | 같은 VPC; m1만 공인 IP; Worker와 K3s API endpoint는 사설 IP 사용 |
+| KT Cloud Tailscale | 기본 구축 필수 아님; 별도 선택 실험 |
 
 ### 네트워크 구성 관련 결정
 
@@ -112,14 +116,7 @@ tags:
 
 ## 7. 후속 프로젝트 확장 방향
 
-이번 프로젝트에서 확보한 Ansible 자동화 기반을 다음 단계로 확장한다.
-
-1. KT Cloud 환경에 공통 Role 및 Inventory 적용
-2. 클라우드 환경별 변수와 설정 분리
-3. 반복 실행 및 정기 실행 자동화
-4. Kubernetes 노드 운영 자동화 확대
-5. 장애 감지 및 자동 복구 체계 구축
-6. 클러스터 운영·모니터링 체계 고도화
+현재 다음 구축 순서는 VPC/VM 생성, Bastion/ProxyJump 및 Inventory 구현, KT Cloud m1 Server와 w1/w2 Agents 설치, 노드/네트워크 검증이다. 절차와 현재 구현 gap은 `K3s 남은 작업 절차서 v3.md`에서 관리한다. 반복 실행, 장애 감지·자동 복구, 상세 운영 자동화는 별도 후속 과제다.
 
 ## 8. 의사결정 변경 이력
 
@@ -127,6 +124,7 @@ tags:
 |---|---|
 | 2026-11-27 | SSH Reverse Tunnel에서 Headscale + Tailscale WireGuard P2P 방식으로 전환 |
 | 2026-11-28 | 프로젝트 범위를 Worker 구축 자동화 중심으로 정리하고 클라우드 실배포 및 고급 운영 자동화는 후속 과제로 분리 |
+| 2026-11-29 | 로컬 Worker Scheduler 배치 시험 완료 반영; KT Cloud 독립 K3s 클러스터 실구축을 현재 프로젝트 범위로 확정. 기본 경로는 m1 Bastion/ProxyJump, Tailscale은 선택 실험 |
 | 추후 기록 | 확정 결정 변경 시 변경 사유와 영향 범위를 함께 기록 |
 
 ---
