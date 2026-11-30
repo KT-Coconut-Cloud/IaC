@@ -103,8 +103,7 @@
   when: not k3s_agent_binary.stat.exists
   no_log: true
 
-
-- name: Create kubelet configuration drop-in directory
+- name: Create the K3s agent kubelet configuration drop-in directory
   ansible.builtin.file:
     path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
     state: directory
@@ -112,13 +111,10 @@
     group: root
     mode: "0700"
 
-- name: Allow K3s kubelet to run with cgroup v1
-  ansible.builtin.copy:
+- name: Allow the pinned K3s agent to run kubelet with cgroup v1
+  ansible.builtin.template:
+    src: kubelet-cgroup-v1.yaml.j2
     dest: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/99-cgroup-v1-compat.conf
-    content: |
-      apiVersion: kubelet.config.k8s.io/v1beta1
-      kind: KubeletConfiguration
-      failCgroupV1: false
     owner: root
     group: root
     mode: "0600"

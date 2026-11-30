@@ -6,13 +6,14 @@
   changed_when: false
   when: target_provider == 'ktcloud'
 
-- name: Read VMware Kubernetes nodes without copying kubeconfig into the repository
+- name: Read VMware Kubernetes nodes using the protected controller kubeconfig
   ansible.builtin.command:
     argv: [kubectl, --kubeconfig, "{{ cluster_verify_kubeconfig }}", get, nodes, -o, json]
   register: cluster_verify_nodes_raw
   changed_when: false
   delegate_to: localhost
   become: false
+  no_log: true
   when: target_provider == 'vmware'
 
 - name: Parse node state
@@ -48,6 +49,7 @@
   changed_when: false
   delegate_to: localhost
   become: false
+  no_log: true
   when: target_provider == 'vmware'
 
 - name: Parse system pod state
