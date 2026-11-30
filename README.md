@@ -16,7 +16,7 @@ The latest project instruction disables and stops firewalld on managed workers a
 - Existing controller SSH keys are reused; this project does not create or replace private keys. Public-key and token tasks suppress secret-bearing output.
 - K3s tokens belong only in an Ansible Vault encrypted file. Do not add private keys, kubeconfig, tokens, passwords, cloud credentials, or secret outputs to Git.
 - Network smoke checks create temporary pods and a service in a uniquely named namespace, then remove that namespace. These checks are not read-only.
-- No playbook has been run against a VM, EC2 instance, or controller as part of preparing this repository.
+- On 2026-11-29, `controller_setup.yml` and `os_bootstrap.yml` completed successfully against KT Cloud pj2 m1/w1/w2. K3s installation and OS baseline plays have not yet been run for that cluster.
 
 ## Before using it on the controller
 
@@ -24,10 +24,12 @@ First review this directory against the existing /home/admin/ansible-k3s project
 
 The controller setup playbook checks the existing venv and key pair, enforces private-key permissions, and adds a dedicated SSH config include while preserving existing config. SSH trust uses `accept-new` only for this repository's Ansible connections: the first key is recorded automatically, while a changed known key is still rejected. It may install the pinned ansible.posix collection if missing.
 
+The same controller setup also creates shell aliases on `k3s-hq`: VMware workers use `ssh w1` and `ssh w2`; KT Cloud uses `ssh kt-m1`, `ssh kt-w1`, and `ssh kt-w2`, with workers routed through `kt-m1` using `ProxyJump`. These aliases are on the Ansible Controller, not on cluster nodes. Alias creation does not install the controller key on remote nodes; the bootstrap role does that after initial SSH authentication succeeds.
+
 ## Required values before a future run
 
-1. Fill KT Cloud private IPs and the image's initial SSH login user in inventory/ktcloud/hosts.ini and bootstrap.ini. In bootstrap.ini, point to the existing initial access key without putting that key in this repository.
-2. Fill the target addresses and login users in each inventory. SSH first-use trust is configured only for this repository; an existing changed host key still fails closed.
+1. The normal KT Cloud inventory records the currently confirmed endpoints: m1 public IP/port `211.253.9.188:22130`, node IPs `10.28.1.130` through `10.28.1.132`, root login, and worker `ProxyJump` through `kt-m1`. The bootstrap inventory uses the current direct public SSH port mappings (`22130`–`22132`) and the existing Controller key. For new VMs, attach the matching public key at creation and update both inventories with the actual addresses and ports; never put passwords or private keys in Git.
+2. Confirm the target addresses and login users in each inventory before a run. SSH first-use trust is configured only for this repository; an existing changed host key still fails closed.
 3. Set k3s_version_confirmed to true only after confirming that the release is available and that the VMware server's existing version is compatible. The current version value is a proposed pin, not a live-verified release.
 4. Create an encrypted group_vars/vault.yml with the existing VMware join token and the new KT Cloud cluster token. Keep the vault password outside Git.
 5. Set VMWARE_KUBECONFIG to the existing protected VMware kubeconfig path for VMware verification. Install/locate kubectl in the existing controller environment.
@@ -37,7 +39,7 @@ Rocky Linux 8.10 nodes are expected to use Python 3.9.25 at /usr/bin/python3.9 f
 
 ## Suggested staged workflow
 
-Run from the existing controller virtual environment after reviewing all external values. Use the bootstrap inventory for the first connection to KT Cloud; it uses the image's initial login identity. Once the existing dedicated public key has been installed and the dedicated-key login works, switch to the normal KT Cloud inventory.
+Run from the existing controller virtual environment. The bootstrap inventory reaches nodes through their initial public SSH port mappings, configures the KT Cloud secondary NIC before private Worker routing is assumed, and installs/verifies the existing Controller key. Then switch to the normal inventory, where Workers use their private IPs through the m1 Bastion.
 
     ansible-playbook -i inventory/ktcloud/bootstrap.ini playbooks/controller_setup.yml
     ansible-playbook -i inventory/ktcloud/bootstrap.ini playbooks/os_bootstrap.yml
@@ -57,7 +59,7 @@ Run commands from the repository root so `ansible.cfg` relative paths resolve co
     ansible-playbook -i inventory/vmware/hosts.ini playbooks/k3s_agent.yml --ask-vault-pass
     ansible-playbook -i inventory/vmware/hosts.ini playbooks/cluster_verify_vmware.yml
 
-The shared `group_vars/all.yml`, `group_vars/k3s_agents.yml`, and `group_vars/k3s_servers.yml` are stored under `playbooks/group_vars/`, where Ansible's `host_group_vars` plugin discovers them for playbooks in this directory. Environment-specific values stay under each inventory's `group_vars/` and remain separate. The encrypted vault remains at repository-root `group_vars/vault.yml` and is loaded explicitly by the server and agent plays. `vmware.yml` runs controller setup, bootstrap, identity, baseline, and agent installation; cluster verification is a separate required step. With `--limit w1` or `--limit w2`, identity collection only contacts selected workers. A batch run targets both. `ktcloud.yml` retains its integrated flow. A fresh KT Cloud deployment must use the staged bootstrap flow first, because its initial connection uses the image-provided login key.
+The shared `group_vars/all.yml`, `group_vars/k3s_agents.yml`, and `group_vars/k3s_servers.yml` are stored under `playbooks/group_vars/`, where Ansible's `host_group_vars` plugin discovers them for playbooks in this directory. Environment-specific values stay under each inventory's `group_vars/` and remain separate. The encrypted vault remains at repository-root `group_vars/vault.yml` and is loaded explicitly by the server and agent plays. `vmware.yml` runs controller setup, bootstrap, identity, baseline, and agent installation; cluster verification is a separate required step. Worker/server allowlists and expected node names are inventory data so a new node can be added without editing shared Role guards. Independent KT Cloud clusters use separate inventories and unique `target_environment`/Vault token keys. `ktcloud.yml` retains its integrated flow; for a fresh KT Cloud cluster, use the staged bootstrap inventory first so the private NIC is prepared before Worker ProxyJump access is used.
 
 The optional reboot recovery playbook reboots one node at a time and requires the explicit extra variable reboot_recovery_authorized=true. Use it only after a separate maintenance approval:
 
@@ -91,6 +93,6 @@ Then run syntax checks for each playbook using the matching inventory. For examp
     ansible-playbook -i inventory/ktcloud/bootstrap.ini playbooks/os_bootstrap.yml --syntax-check
     ansible-playbook -i inventory/ktcloud/hosts.ini playbooks/ktcloud.yml --syntax-check
 
-These checks do not contact or modify managed nodes. On `k3s-hq`, run Ansible from `/home/admin/IaC` with the existing `/home/admin/dev312` environment. The VMware inventory variable probe and `playbooks/vmware.yml --syntax-check` have been verified in that environment; shared variables such as `controller_venv_path` load from `playbooks/group_vars/` for playbook runs. When using `ansible-inventory`, pass `--playbook-dir playbooks` to load those same variables. The VMware worker playbooks have not been run. Read-only SSH checks found both worker addresses reporting `localhost.localdomain` and `k3s-agent` inactive, while `VMWARE_KUBECONFIG` was unavailable and the inventory still requires console-verified host fingerprints. Confirm worker identities and cluster state before any mutating run. The KT Cloud inventory still contains placeholders and requires real addresses, login users, verified host fingerprints, and the encrypted vault before use.
+These checks do not contact or modify managed nodes. On `k3s-hq`, run Ansible from `/home/admin/IaC` with the existing `/home/admin/dev312` environment. Shared variables such as `controller_venv_path` load from `playbooks/group_vars/` for playbook runs. When using `ansible-inventory`, pass `--playbook-dir playbooks` to load those same variables. The VMware worker playbooks have not been run; previous read-only checks found their identities and service state still require review, and `VMWARE_KUBECONFIG` was unavailable. For KT Cloud, the 2026-11-29 bootstrap run succeeded on all three nodes. The full K3s flow remains pending; m1 was previously observed with SELinux Disabled, which the OS baseline deliberately rejects.
 
 Changes should be reviewed locally and then committed/pushed manually by the repository owner. Never commit secret files.

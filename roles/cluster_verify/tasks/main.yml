@@ -4,7 +4,7 @@
     argv: [/usr/local/bin/k3s, kubectl, get, nodes, -o, json]
   register: cluster_verify_nodes_raw
   changed_when: false
-  when: target_environment == 'ktcloud'
+  when: target_provider == 'ktcloud'
 
 - name: Read VMware Kubernetes nodes without copying kubeconfig into the repository
   ansible.builtin.command:
@@ -13,7 +13,7 @@
   changed_when: false
   delegate_to: localhost
   become: false
-  when: target_environment == 'vmware'
+  when: target_provider == 'vmware'
 
 - name: Parse node state
   ansible.builtin.set_fact:
@@ -23,7 +23,7 @@
   ansible.builtin.assert:
     that:
       - cluster_verify_nodes.items | map(attribute='metadata.name') | list | sort == k3s_expected_nodes | sort
-    fail_msg: Node set differs from the declared one-server/two-agent topology.
+    fail_msg: Node set differs from the topology declared by the selected inventory.
 
 - name: Require every expected node to be Ready
   ansible.builtin.assert:
@@ -39,7 +39,7 @@
     argv: [/usr/local/bin/k3s, kubectl, get, pods, --all-namespaces, -o, json]
   register: cluster_verify_pods_raw
   changed_when: false
-  when: target_environment == 'ktcloud'
+  when: target_provider == 'ktcloud'
 
 - name: Read VMware system pod state through the protected kubeconfig
   ansible.builtin.command:
@@ -48,7 +48,7 @@
   changed_when: false
   delegate_to: localhost
   become: false
-  when: target_environment == 'vmware'
+  when: target_provider == 'vmware'
 
 - name: Parse system pod state
   ansible.builtin.set_fact:
@@ -69,20 +69,20 @@
     group: root
     mode: "0755"
   when:
-    - target_environment == 'ktcloud'
+    - target_provider == 'ktcloud'
     - k3s_verify_network_smoke_tests | bool
 
 - name: Exercise cross-node Pod, DNS, and dynamically allocated NodePort traffic
   ansible.builtin.command:
     argv:
-      - "{{ '/usr/local/bin/python3.9' if target_environment == 'ktcloud' else 'python3' }}"
-      - "{{ '/usr/local/libexec/k3s-network-smoke.py' if target_environment == 'ktcloud' else role_path ~ '/files/network_smoke.py' }}"
+      - "{{ '/usr/local/bin/python3.9' if target_provider == 'ktcloud' else 'python3' }}"
+      - "{{ '/usr/local/libexec/k3s-network-smoke.py' if target_provider == 'ktcloud' else role_path ~ '/files/network_smoke.py' }}"
       - --workers
       - "{{ k3s_worker_nodes | join(',') }}"
       - --image
       - "{{ k3s_network_smoke_image }}"
   environment:
-    KUBECONFIG: "{{ '/etc/rancher/k3s/k3s.yaml' if target_environment == 'ktcloud' else cluster_verify_kubeconfig }}"
+    KUBECONFIG: "{{ '/etc/rancher/k3s/k3s.yaml' if target_provider == 'ktcloud' else cluster_verify_kubeconfig }}"
   register: cluster_verify_network_smoke
   changed_when: true
   no_log: true

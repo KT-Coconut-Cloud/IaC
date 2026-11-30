@@ -2,7 +2,7 @@
 # Secret values are supplied by Ansible Vault.
 token: "{{ vault_k3s_tokens[target_environment] }}"
 node-name: "{{ node_hostname }}"
-node-ip: "{{ ansible_host }}"
+node-ip: "{{ k3s_node_ip | default(ansible_host) }}"
 write-kubeconfig-mode: "0600"
 cluster-cidr: "{{ k3s_pod_cidr }}"
 service-cidr: "{{ k3s_service_cidr }}"

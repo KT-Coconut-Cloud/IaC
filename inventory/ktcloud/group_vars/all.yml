@@ -1,14 +1,20 @@
 ---
 target_environment: ktcloud
+target_provider: ktcloud
 target_inventory_hosts:
   - m1
   - w1
   - w2
+target_inventory_servers:
+  - m1
+target_inventory_agents:
+  - w1
+  - w2
 os_baseline_expected_hosts:
-  m1: SET_KTCLOUD_M1_PRIVATE_IP
-  w1: SET_KTCLOUD_W1_PRIVATE_IP
-  w2: SET_KTCLOUD_W2_PRIVATE_IP
-k3s_api_host: "{{ hostvars['m1'].ansible_host }}"
+  m1: 10.28.1.130
+  w1: 10.28.1.131
+  w2: 10.28.1.132
+k3s_api_host: 10.28.1.130
 k3s_server_url: "https://{{ k3s_api_host }}:6443"
 k3s_expected_nodes:
   - k3s-m1
@@ -17,16 +23,27 @@ k3s_expected_nodes:
 k3s_worker_nodes:
   - k3s-w1
   - k3s-w2
+k3s_expected_hostnames:
+  m1: k3s-m1
+  w1: k3s-w1
+  w2: k3s-w2
+ktcloud_private_interface: eth1
+ktcloud_private_connection: eth1
+ktcloud_private_prefix: 27
+ktcloud_private_cidr: 10.28.1.128/27
 controller_ssh_hosts:
   - alias: kt-m1
-    hostname: SET_KTCLOUD_M1_PRIVATE_IP
-    user: SET_EC2_LOGIN_USER
+    hostname: 211.253.9.188
+    port: 22130
+    user: root
     identity_file: /home/admin/.ssh/id_ed25519_ansible
   - alias: kt-w1
-    hostname: SET_KTCLOUD_W1_PRIVATE_IP
-    user: SET_EC2_LOGIN_USER
+    hostname: 10.28.1.131
+    user: root
     identity_file: /home/admin/.ssh/id_ed25519_ansible
+    proxy_jump: kt-m1
   - alias: kt-w2
-    hostname: SET_KTCLOUD_W2_PRIVATE_IP
-    user: SET_EC2_LOGIN_USER
+    hostname: 10.28.1.132
+    user: root
     identity_file: /home/admin/.ssh/id_ed25519_ansible
+    proxy_jump: kt-m1

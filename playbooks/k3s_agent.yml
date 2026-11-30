@@ -1,5 +1,5 @@
 ---
-- name: Install or join agents on VMware w1/w2 or KT Cloud w1/w2 only
+- name: Install or join agents declared in the selected environment inventory
   hosts: k3s_agents
   gather_facts: true
   become: true
@@ -9,10 +9,10 @@
     - name: Require approved worker-only inventory and confirmed pinned release
       ansible.builtin.assert:
         that:
-          - target_environment in ['vmware', 'ktcloud']
-          - groups['k3s_agents'] | sort == ['w1', 'w2']
-          - inventory_hostname in ['w1', 'w2']
-          - ansible_host == os_baseline_expected_hosts[inventory_hostname]
+          - target_provider in ['vmware', 'ktcloud']
+          - groups['k3s_agents'] | sort == target_inventory_agents | sort
+          - inventory_hostname in target_inventory_agents
+          - (k3s_node_ip | default(ansible_host)) == os_baseline_expected_hosts[inventory_hostname]
           - k3s_version_confirmed | bool
         fail_msg: Refusing K3s agent installation because the target or release is not approved.
     - name: Load encrypted cluster credentials

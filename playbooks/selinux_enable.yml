@@ -1,0 +1,112 @@
+---
+- name: Enable SELinux safely on the approved Rocky Linux 8.10 K3s nodes
+  hosts: k3s_cluster
+  gather_facts: true
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Refuse SELinux changes outside the approved inventory and OS
+      ansible.builtin.assert:
+        that:
+          - groups['k3s_cluster'] | sort == target_inventory_hosts | sort
+          - inventory_hostname in target_inventory_hosts
+          - (k3s_node_ip | default(ansible_host)) == os_baseline_expected_hosts[inventory_hostname]
+          - ansible_facts.distribution == 'Rocky'
+          - ansible_facts.distribution_version == '8.10'
+        fail_msg: Refusing SELinux changes because the inventory, node address, or OS is not approved.
+
+    - name: Read the current SELinux runtime mode
+      ansible.builtin.command:
+        argv: [getenforce]
+      register: selinux_enable_runtime_before
+      changed_when: false
+
+    - name: Read the persistent SELinux mode
+      ansible.builtin.command:
+        argv:
+          - awk
+          - -F=
+          - '$1 == "SELINUX" { print $2 }'
+          - /etc/selinux/config
+      register: selinux_enable_config_before
+      changed_when: false
+
+    - name: Read kernel command line for a SELinux disable flag
+      ansible.builtin.command:
+        argv: [cat, /proc/cmdline]
+      register: selinux_enable_cmdline
+      changed_when: false
+
+    - name: Require a recognized SELinux runtime state
+      ansible.builtin.assert:
+        that:
+          - selinux_enable_runtime_before.stdout | trim in ['Disabled', 'Permissive', 'Enforcing']
+        fail_msg: Could not identify the current SELinux state; refusing changes.
+
+    - name: Determine whether relabel and reboot are required
+      ansible.builtin.set_fact:
+        selinux_enable_kernel_disabled: "{{ 'selinux=0' in selinux_enable_cmdline.stdout.split() }}"
+        selinux_enable_reboot_required: >-
+          {{ (selinux_enable_runtime_before.stdout | trim != 'Enforcing') or
+             (selinux_enable_config_before.stdout | trim != 'enforcing') or
+             ('selinux=0' in selinux_enable_cmdline.stdout.split()) }}
+
+  tasks:
+    - name: Persist SELinux Enforcing mode
+      ansible.builtin.lineinfile:
+        path: /etc/selinux/config
+        regexp: '^SELINUX='
+        line: SELINUX=enforcing
+        backup: true
+      when: selinux_enable_reboot_required | bool
+
+    - name: Remove the kernel option that disables SELinux
+      ansible.builtin.command:
+        argv: [grubby, --update-kernel=ALL, --remove-args=selinux=0]
+      when:
+        - selinux_enable_reboot_required | bool
+        - selinux_enable_kernel_disabled | bool
+      changed_when: true
+
+    - name: Ensure the targeted SELinux policy is installed before relabeling
+      ansible.builtin.dnf:
+        name: selinux-policy-targeted
+        state: present
+      when: selinux_enable_reboot_required | bool
+
+    - name: Request a full SELinux relabel during the next boot
+      ansible.builtin.file:
+        path: /.autorelabel
+        state: touch
+        owner: root
+        group: root
+        mode: '0600'
+      when: selinux_enable_reboot_required | bool
+
+    - name: Reboot one node at a time to apply SELinux and relabel files
+      ansible.builtin.reboot:
+        reboot_timeout: 3600
+        connect_timeout: 10
+        post_reboot_delay: 10
+        test_command: getenforce
+      when: selinux_enable_reboot_required | bool
+
+    - name: Refresh SELinux facts after the optional reboot
+      ansible.builtin.setup:
+        gather_subset:
+          - min
+          - selinux
+
+    - name: Read the final SELinux runtime mode
+      ansible.builtin.command:
+        argv: [getenforce]
+      register: selinux_enable_runtime_after
+      changed_when: false
+
+    - name: Require SELinux Enforcing after configuration
+      ansible.builtin.assert:
+        that:
+          - ansible_selinux.status | default('unknown') | lower == 'enabled'
+          - selinux_enable_runtime_after.stdout | trim == 'Enforcing'
+        fail_msg: SELinux did not reach the required enabled and enforcing state.

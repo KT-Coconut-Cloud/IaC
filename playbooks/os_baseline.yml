@@ -11,7 +11,7 @@
         that:
           - groups['k3s_cluster'] | sort == target_inventory_hosts | sort
           - inventory_hostname in target_inventory_hosts
-          - ansible_host == os_baseline_expected_hosts[inventory_hostname]
+          - (k3s_node_ip | default(ansible_host)) == os_baseline_expected_hosts[inventory_hostname]
           - ansible_facts.distribution == 'Rocky'
           - ansible_facts.distribution_version == '8.10'
         fail_msg: Refusing baseline changes because the host or OS is outside the approved Rocky Linux 8.10 inventory.

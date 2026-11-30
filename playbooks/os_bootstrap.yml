@@ -9,10 +9,23 @@
     - name: Refuse an inventory outside the exact environment allowlist
       ansible.builtin.assert:
         that:
-          - target_environment in ['vmware', 'ktcloud']
+          - target_provider in ['vmware', 'ktcloud']
+          - target_environment is match('^[a-z0-9][a-z0-9_-]*$')
           - groups['k3s_cluster'] | sort == target_inventory_hosts | sort
           - inventory_hostname in target_inventory_hosts
         fail_msg: Refusing bootstrap because the selected inventory differs from its allowlist.
+    - name: Require KT Cloud primary route and outbound DNS/HTTPS before package bootstrap
+      ansible.builtin.raw: |
+        set -eu
+        ip -4 route show default | grep -q 'dev eth0'
+        getent ahostsv4 get.k3s.io >/dev/null
+        test "$(curl -sS -o /dev/null --connect-timeout 5 --max-time 15 -w '%{http_code}' https://get.k3s.io)" = 200
+      register: ktcloud_bootstrap_egress_check
+      changed_when: false
+      failed_when: ktcloud_bootstrap_egress_check.rc != 0
+      when: target_provider == 'ktcloud'
   roles:
     - python_bootstrap
+    - role: ktcloud_network_bootstrap
+      when: target_provider == 'ktcloud'
     - ssh_access

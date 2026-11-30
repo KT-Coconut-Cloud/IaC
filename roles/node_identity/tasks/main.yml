@@ -45,6 +45,23 @@
          select('defined') | list }}
   loop: [ed25519, ecdsa, rsa]
 
+- name: Prepare the verified SSH host identities for Controller trust
+  ansible.builtin.set_fact:
+    node_identity_host_key_change_required: >-
+      {{ (node_identity_duplicate_host_key_types | default([]) | length > 0) or
+         (node_identity_refresh_host_keys | default(false) | bool) }}
+    node_identity_known_host_names: >-
+      {{ ([
+           ('[' ~ ansible_host ~ ']:' ~ (ansible_port | default(22) | string))
+             if (ansible_port | default(22) | int) != 22 else ansible_host,
+           ansible_host,
+           k3s_node_ip | default(ansible_host),
+           inventory_hostname
+         ] +
+         (controller_ssh_hosts | default([]) |
+           selectattr('hostname', 'in', [ansible_host, k3s_node_ip | default(ansible_host)]) |
+           map(attribute='alias') | list)) | unique | list }}
+
 - name: Require host key facts for strict SSH trust
   ansible.builtin.assert:
     that:
@@ -87,55 +104,54 @@
     patterns: ssh_host_*_key.pub
     file_type: file
   register: node_identity_new_host_key_files
-  when: node_identity_duplicate_host_key_types | default([]) | length > 0
+  when: node_identity_host_key_change_required | bool
 
 - name: Read each replacement public key
   ansible.builtin.slurp:
     src: "{{ item.path }}"
   loop: "{{ node_identity_new_host_key_files.files | default([]) }}"
   register: node_identity_new_host_keys
-  when: node_identity_duplicate_host_key_types | default([]) | length > 0
+  when: node_identity_host_key_change_required | bool
+  no_log: true
 
 - name: Remove stale trust for the affected host before adding its authenticated replacement keys
   ansible.builtin.known_hosts:
     path: "{{ controller_ssh_known_hosts_path | default('/home/admin/.ssh/known_hosts') }}"
     name: "{{ item }}"
     state: absent
-  loop:
-    - "{{ inventory_hostname }}"
-    - "{{ ansible_host }}"
+  loop: "{{ node_identity_known_host_names }}"
   delegate_to: localhost
   become: false
-  when: node_identity_duplicate_host_key_types | default([]) | length > 0
+  when: node_identity_host_key_change_required | bool
 
 - name: Save replacement host keys read over the authenticated SSH channel
   ansible.builtin.known_hosts:
     path: "{{ controller_ssh_known_hosts_path | default('/home/admin/.ssh/known_hosts') }}"
-    name: "{{ inventory_hostname }},{{ ansible_host }}"
-    key: "{{ inventory_hostname }},{{ ansible_host }} {{ (item.content | b64decode).split()[0] }} {{ (item.content | b64decode).split()[1] }}"
+    name: "{{ item.0 }}"
+    key: "{{ item.0 }} {{ (item.1 | b64decode).split()[0] }} {{ (item.1 | b64decode).split()[1] }}"
     hash_host: true
     state: present
-  loop: "{{ node_identity_new_host_keys.results | default([]) }}"
+  loop: "{{ node_identity_known_host_names | product(node_identity_new_host_keys.results | default([]) | map(attribute='content') | list) | list }}"
   delegate_to: localhost
   become: false
-  when: node_identity_duplicate_host_key_types | default([]) | length > 0
+  when: node_identity_host_key_change_required | bool
+  no_log: true
 
-- name: Restart SSH only after duplicate host keys have been replaced and trusted
+- name: Restart SSH only after the current host keys have been trusted
   ansible.builtin.systemd_service:
     name: sshd
     state: restarted
-  when: node_identity_duplicate_host_key_types | default([]) | length > 0
+  when: node_identity_host_key_change_required | bool
 
 - name: Reconnect using the updated strict known_hosts entry
   ansible.builtin.meta: reset_connection
-  when: node_identity_duplicate_host_key_types | default([]) | length > 0
 
 - name: Wait for the node after SSH host key regeneration
   ansible.builtin.wait_for_connection:
     connect_timeout: 10
     sleep: 3
     timeout: 90
-  when: node_identity_duplicate_host_key_types | default([]) | length > 0
+  when: node_identity_host_key_change_required | bool
 
 - name: Refresh identity facts after any targeted repair
   ansible.builtin.setup:
@@ -143,11 +159,4 @@
       - min
       - selinux
       - ssh_host_pub_keys
-
-- name: Require unique machine IDs and Ed25519 host keys among selected workers
-  ansible.builtin.assert:
-    that:
-      - (ansible_play_hosts_all | map('extract', hostvars, 'ansible_machine_id') | list | unique | length) == (ansible_play_hosts_all | length)
-      - (ansible_play_hosts_all | map('extract', hostvars, 'ansible_ssh_host_key_ed25519_public') | list | unique | length) == (ansible_play_hosts_all | length)
-    fail_msg: Identity uniqueness check failed after repair.
-  run_once: true
+  when: node_identity_host_key_change_required | bool

@@ -4,8 +4,8 @@
     that:
       - ansible_facts.distribution == 'Rocky'
       - ansible_facts.distribution_version == '8.10'
-      - node_hostname is defined
-      - node_hostname is match('^k3s-(m1|w1|w2)$')
+      - inventory_hostname in k3s_expected_hostnames
+      - node_hostname == k3s_expected_hostnames[inventory_hostname]
     fail_msg: OS baseline supports only declared Rocky Linux 8.10 K3s nodes.
 
 - name: Require SELinux to be enabled

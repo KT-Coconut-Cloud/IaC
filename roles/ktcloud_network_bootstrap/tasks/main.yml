@@ -1,0 +1,121 @@
+---
+- name: Require the declared KT Cloud private node address
+  ansible.builtin.assert:
+    that:
+      - target_provider == 'ktcloud'
+      - inventory_hostname in os_baseline_expected_hosts
+      - k3s_node_ip == os_baseline_expected_hosts[inventory_hostname]
+      - ktcloud_private_interface is defined
+      - ktcloud_private_connection is defined
+      - ktcloud_private_prefix | int > 0
+      - ktcloud_private_cidr is defined
+    fail_msg: Refusing to configure the secondary NIC without an approved KT Cloud node address.
+
+- name: Require the existing primary default route to remain on eth0
+  ansible.builtin.command:
+    argv: [ip, -4, route, show, default]
+  register: ktcloud_network_default_route_before
+  changed_when: false
+
+- name: Refuse network bootstrap when the primary route is not on eth0
+  ansible.builtin.assert:
+    that:
+      - ktcloud_network_default_route_before.stdout is search('dev eth0')
+    fail_msg: Refusing to alter the secondary NIC because the existing default route is not on eth0.
+
+- name: Require the declared private interface to exist
+  ansible.builtin.command:
+    argv: [ip, link, show, dev, "{{ ktcloud_private_interface }}"]
+  changed_when: false
+
+- name: Ensure the private NIC has its static node address and never owns the default route
+  community.general.nmcli:
+    conn_name: "{{ ktcloud_private_connection }}"
+    ifname: "{{ ktcloud_private_interface }}"
+    type: ethernet
+    ip4:
+      - "{{ k3s_node_ip }}/{{ ktcloud_private_prefix }}"
+    method4: manual
+    never_default4: true
+    autoconnect: true
+    state: present
+    conn_reload: false
+
+- name: Inspect any pre-existing gateway or DNS overrides on the private NIC
+  ansible.builtin.command:
+    argv: [nmcli, -g, "{{ item }}", connection, show, "{{ ktcloud_private_connection }}"]
+  loop:
+    - ipv4.gateway
+    - ipv4.dns
+  register: ktcloud_network_private_profile_before_cleanup
+  changed_when: false
+
+- name: Clear pre-existing gateway and DNS overrides from the private NIC
+  ansible.builtin.command:
+    argv:
+      - nmcli
+      - connection
+      - modify
+      - "{{ ktcloud_private_connection }}"
+      - ipv4.gateway
+      - ""
+      - ipv4.dns
+      - ""
+  when: >-
+    (ktcloud_network_private_profile_before_cleanup.results[0].stdout | trim not in ['', '--']) or
+    (ktcloud_network_private_profile_before_cleanup.results[1].stdout | trim not in ['', '--'])
+  changed_when: true
+
+- name: Read the active address on the private NIC
+  ansible.builtin.command:
+    argv: [ip, -o, -4, addr, show, dev, "{{ ktcloud_private_interface }}", scope, global]
+  register: ktcloud_network_active_address
+  changed_when: false
+
+- name: Activate the private NIC only when its expected address is not active
+  ansible.builtin.command:
+    argv: [nmcli, connection, up, "{{ ktcloud_private_connection }}"]
+  when: ktcloud_network_active_address.stdout is not search(k3s_node_ip ~ '/' ~ (ktcloud_private_prefix | string))
+  changed_when: true
+
+- name: Verify the expected private node address is active
+  ansible.builtin.command:
+    argv: [ip, -o, -4, addr, show, dev, "{{ ktcloud_private_interface }}", scope, global]
+  register: ktcloud_network_active_address_after
+  changed_when: false
+
+- name: Verify the private subnet route is attached to the private NIC
+  ansible.builtin.command:
+    argv: [ip, -4, route, show, "{{ ktcloud_private_cidr }}"]
+  register: ktcloud_network_private_route
+  changed_when: false
+
+- name: Read back private NIC gateway and DNS profile values
+  ansible.builtin.command:
+    argv: [nmcli, -g, "{{ item }}", connection, show, "{{ ktcloud_private_connection }}"]
+  loop:
+    - ipv4.gateway
+    - ipv4.dns
+  register: ktcloud_network_private_profile_values
+  changed_when: false
+
+- name: Verify the private NIC address, empty gateway/DNS, and preserved primary route
+  ansible.builtin.assert:
+    that:
+      - ktcloud_network_active_address_after.stdout is search(k3s_node_ip ~ '/' ~ (ktcloud_private_prefix | string))
+      - ktcloud_network_private_route.stdout is search('dev ' ~ ktcloud_private_interface)
+      - ktcloud_network_private_profile_values.results[0].stdout | trim in ['', '--']
+      - ktcloud_network_private_profile_values.results[1].stdout | trim in ['', '--']
+    fail_msg: The private NIC does not match the declared address-only configuration.
+
+- name: Verify the primary default route remains on eth0
+  ansible.builtin.command:
+    argv: [ip, -4, route, show, default]
+  register: ktcloud_network_default_route_after
+  changed_when: false
+
+- name: Require the original primary default route to remain present
+  ansible.builtin.assert:
+    that:
+      - ktcloud_network_default_route_after.stdout is search('dev eth0')
+    fail_msg: The primary default route changed during private NIC setup.

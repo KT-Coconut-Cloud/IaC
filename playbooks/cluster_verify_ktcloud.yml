@@ -5,12 +5,12 @@
   become: true
   any_errors_fatal: true
   pre_tasks:
-    - name: Require KT Cloud m1 and all three inventory nodes
+    - name: Require the declared KT Cloud server and inventory nodes
       ansible.builtin.assert:
         that:
-          - target_environment == 'ktcloud'
-          - groups['k3s_servers'] | sort == ['m1']
-          - groups['k3s_cluster'] | sort == ['m1', 'w1', 'w2']
-          - inventory_hostname == 'm1'
+          - target_provider == 'ktcloud'
+          - groups['k3s_servers'] | sort == target_inventory_servers | sort
+          - groups['k3s_cluster'] | sort == target_inventory_hosts | sort
+          - inventory_hostname in target_inventory_servers
   roles:
     - cluster_verify

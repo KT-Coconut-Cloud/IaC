@@ -3,4 +3,4 @@
 server: "{{ k3s_server_url }}"
 token: "{{ vault_k3s_tokens[target_environment] }}"
 node-name: "{{ node_hostname }}"
-node-ip: "{{ ansible_host }}"
+node-ip: "{{ k3s_node_ip | default(ansible_host) }}"

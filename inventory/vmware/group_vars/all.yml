@@ -1,6 +1,11 @@
 ---
 target_environment: vmware
+target_provider: vmware
 target_inventory_hosts:
+  - w1
+  - w2
+target_inventory_servers: []
+target_inventory_agents:
   - w1
   - w2
 os_baseline_expected_hosts:
@@ -15,6 +20,10 @@ k3s_expected_nodes:
 k3s_worker_nodes:
   - k3s-w1
   - k3s-w2
+k3s_expected_hostnames:
+  m1: k3s-m1
+  w1: k3s-w1
+  w2: k3s-w2
 controller_ssh_hosts:
   - alias: w1
     hostname: 10.121.0.161

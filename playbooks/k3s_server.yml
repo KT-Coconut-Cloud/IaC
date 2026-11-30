@@ -1,5 +1,5 @@
 ---
-- name: Install K3s server on KT Cloud m1 only
+- name: Install K3s server on the declared KT Cloud server node
   hosts: k3s_servers
   gather_facts: true
   become: true
@@ -9,10 +9,10 @@
     - name: Require KT Cloud m1 and confirmed pinned release
       ansible.builtin.assert:
         that:
-          - target_environment == 'ktcloud'
-          - groups['k3s_servers'] | sort == ['m1']
-          - groups['k3s_cluster'] | sort == ['m1', 'w1', 'w2']
-          - inventory_hostname == 'm1'
+          - target_provider == 'ktcloud'
+          - groups['k3s_servers'] | sort == target_inventory_servers | sort
+          - groups['k3s_cluster'] | sort == target_inventory_hosts | sort
+          - inventory_hostname in target_inventory_servers
           - k3s_version_confirmed | bool
         fail_msg: Refusing server install outside KT Cloud m1 or before version confirmation.
     - name: Load encrypted cluster credentials
@@ -22,10 +22,10 @@
     - name: Require the encrypted KT Cloud server token
       ansible.builtin.assert:
         that:
-          - vault_k3s_tokens.ktcloud is defined
-          - vault_k3s_tokens.ktcloud | length >= 32
-          - "'REPLACE_' not in vault_k3s_tokens.ktcloud"
-        fail_msg: Set a long random KT Cloud K3s token in the encrypted vault.
+          - vault_k3s_tokens[target_environment] is defined
+          - vault_k3s_tokens[target_environment] | length >= 32
+          - "'REPLACE_' not in vault_k3s_tokens[target_environment]"
+        fail_msg: Set a unique long random token for this cluster in the encrypted vault.
       no_log: true
   roles:
     - k3s_server

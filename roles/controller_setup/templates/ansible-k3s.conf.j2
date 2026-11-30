@@ -3,6 +3,12 @@ Host {{ host.alias }}
     HostName {{ host.hostname }}
     User {{ host.user }}
     IdentityFile {{ host.identity_file }}
+{% if host.port is defined %}
+    Port {{ host.port }}
+{% endif %}
+{% if host.proxy_jump is defined %}
+    ProxyJump {{ host.proxy_jump }}
+{% endif %}
     IdentitiesOnly yes
     StrictHostKeyChecking accept-new
 {% endfor %}
