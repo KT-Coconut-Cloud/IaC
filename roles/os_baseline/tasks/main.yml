@@ -135,6 +135,55 @@
     fail_msg: "Unexpected sysctl value for {{ item.item.key }}."
   loop: "{{ os_baseline_sysctl_results.results }}"
 
+- name: Persist HugePages policy
+  ansible.builtin.template:
+    src: k3s-hugepages.conf.j2
+    dest: /etc/sysctl.d/91-k3s-hugepages.conf
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Apply K3s sysctl settings
+
+- name: Apply pending sysctl configuration before swap operations
+  ansible.builtin.meta: flush_handlers
+
+- name: Read configured HugePages count
+  ansible.builtin.command:
+    argv:
+      - sysctl
+      - -n
+      - vm.nr_hugepages
+  register: hugepages_sysctl
+  changed_when: false
+
+- name: Verify HugePages configuration is zero
+  ansible.builtin.assert:
+    that:
+      - hugepages_sysctl.stdout | int == os_baseline_nr_hugepages | int
+    fail_msg: >-
+      HugePages configuration mismatch.
+      Expected {{ os_baseline_nr_hugepages }},
+      got {{ hugepages_sysctl.stdout }}.
+
+- name: Read active HugePages count
+  ansible.builtin.command:
+    argv:
+      - awk
+      - '/^HugePages_Total:/ {print $2}'
+      - /proc/meminfo
+  register: hugepages_active
+  changed_when: false
+
+- name: Verify HugePages have been released
+  ansible.builtin.assert:
+    that:
+      - hugepages_active.stdout | int == os_baseline_nr_hugepages | int
+    fail_msg: >-
+      HugePages are still allocated.
+      Expected {{ os_baseline_nr_hugepages }},
+      got {{ hugepages_active.stdout }}.
+      Refusing to continue with swap deactivation.
+
 - name: Read active swap devices before applying the permanent no-swap policy
   ansible.builtin.command:
     argv:
