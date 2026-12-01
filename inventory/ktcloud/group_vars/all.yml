@@ -2,18 +2,18 @@
 target_environment: ktcloud
 target_provider: ktcloud
 target_inventory_hosts:
-  - m1
-  - w1
-  - w2
+  - kt-m1
+  - kt-w1
+  - kt-w2
 target_inventory_servers:
-  - m1
+  - kt-m1
 target_inventory_agents:
-  - w1
-  - w2
+  - kt-w1
+  - kt-w2
 os_baseline_expected_hosts:
-  m1: 10.28.1.130
-  w1: 10.28.1.131
-  w2: 10.28.1.132
+  kt-m1: 10.28.1.130
+  kt-w1: 10.28.1.131
+  kt-w2: 10.28.1.132
 k3s_api_host: 10.28.1.130
 k3s_server_url: "https://{{ k3s_api_host }}:6443"
 k3s_expected_nodes:
@@ -24,9 +24,9 @@ k3s_worker_nodes:
   - k3s-w1
   - k3s-w2
 k3s_expected_hostnames:
-  m1: k3s-m1
-  w1: k3s-w1
-  w2: k3s-w2
+  kt-m1: k3s-m1
+  kt-w1: k3s-w1
+  kt-w2: k3s-w2
 ktcloud_private_interface: eth1
 ktcloud_private_connection: eth1
 ktcloud_private_prefix: 27
