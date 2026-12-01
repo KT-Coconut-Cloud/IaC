@@ -1,0 +1,65 @@
+---
+- name: Configure K3s kubelet cgroup compatibility
+  hosts: k3s_cluster
+  gather_facts: true
+  become: true
+  serial: 1
+  any_errors_fatal: true
+
+  tasks:
+    - name: Verify KT Cloud Rocky Linux 8
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == "Rocky"
+          - ansible_facts.distribution_major_version == "8"
+        fail_msg: >-
+          This compatibility playbook is intended for
+          KT Cloud Rocky Linux 8 nodes only.
+
+    - name: Detect cgroup filesystem
+      ansible.builtin.command:
+        argv:
+          - stat
+          - -fc
+          - "%T"
+          - /sys/fs/cgroup
+      register: k3s_cgroup_fs
+      changed_when: false
+      check_mode: false
+
+    - name: Reject unsupported cgroup filesystem
+      ansible.builtin.assert:
+        that:
+          - k3s_cgroup_fs.stdout in ["tmpfs", "cgroup2fs"]
+        fail_msg: "Unsupported cgroup filesystem: {{ k3s_cgroup_fs.stdout }}"
+
+    - name: Create kubelet configuration drop-in directory
+      ansible.builtin.file:
+        path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: k3s_cgroup_fs.stdout == "tmpfs"
+
+    - name: Configure cgroup v1 compatibility
+      ansible.builtin.copy:
+        dest: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/99-cgroup-v1-compat.conf
+        content: |
+          apiVersion: kubelet.config.k8s.io/v1beta1
+          kind: KubeletConfiguration
+          failCgroupV1: false
+        owner: root
+        group: root
+        mode: "0644"
+      when: k3s_cgroup_fs.stdout == "tmpfs"
+
+    - name: Remove cgroup v1 compatibility on cgroup v2
+      ansible.builtin.file:
+        path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/99-cgroup-v1-compat.conf
+        state: absent
+      when: k3s_cgroup_fs.stdout == "cgroup2fs"
+
+    - name: Display detected cgroup filesystem
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ k3s_cgroup_fs.stdout }}"
