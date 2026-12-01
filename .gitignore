@@ -8,6 +8,7 @@
 **/*token*
 **/*secret*
 **/.vault_pass*
+group_vars/vault.yml
 id_rsa
 id_rsa.*
 id_ed25519

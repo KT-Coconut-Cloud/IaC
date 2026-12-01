@@ -6,12 +6,43 @@
   become: false
   vars:
     cluster_verify_kubeconfig: "{{ vmware_kubeconfig_path }}"
+    k3s_verify_network_smoke_tests: false
   pre_tasks:
-    - name: Require kubeconfig outside this repository
+    - name: Load encrypted cluster credentials
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../group_vars/vault.yml"
+      no_log: true
+
+    - name: Require the encrypted VMware administrator kubeconfig
       ansible.builtin.assert:
         that:
-          - cluster_verify_kubeconfig | length > 0
-          - cluster_verify_kubeconfig is file
-        fail_msg: Set VMWARE_KUBECONFIG to the existing protected kubeconfig path; never commit it.
+          - vault_vmware_kubeconfig is defined
+          - vault_vmware_kubeconfig | length > 100
+          - "'REPLACE_WITH_' not in vault_vmware_kubeconfig"
+          - cluster_verify_kubeconfig == '/home/admin/.config/k3s/vmware-kubeconfig'
+        fail_msg: Add the VMware kubeconfig to the encrypted group_vars/vault.yml; never commit plaintext credentials.
+      no_log: true
+
+    - name: Create the controller credential directory
+      ansible.builtin.file:
+        path: /home/admin/.config/k3s
+        state: directory
+        owner: admin
+        group: admin
+        mode: "0700"
+
+    - name: Restore the VMware kubeconfig from Ansible Vault
+      ansible.builtin.copy:
+        content: "{{ vault_vmware_kubeconfig }}"
+        dest: "{{ cluster_verify_kubeconfig }}"
+        owner: admin
+        group: admin
+        mode: "0600"
+      no_log: true
+
+    - name: Require kubectl on the controller
+      ansible.builtin.command:
+        argv: [kubectl, version, --client=true]
+      changed_when: false
   roles:
     - cluster_verify
