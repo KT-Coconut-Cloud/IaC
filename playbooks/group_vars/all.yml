@@ -1,5 +1,4 @@
 ---
-os_baseline_nr_hugepages: 0
 ansible_python_interpreter: /usr/bin/python3.9
 python_bootstrap_version: "3.9.25"
 python_bootstrap_interpreter: /usr/bin/python3.9
