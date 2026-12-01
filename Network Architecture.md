@@ -1,20 +1,12 @@
 ---
-
 created: 2026-11-28  
 type: project  
 tags:
-
 - kt-cloud
-    
 - coconut
-    
 - network
-    
 - k3s
-    
 - tailscale
-    
-
 ---
 
 # Network Architecture
